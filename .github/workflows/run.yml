@@ -1,0 +1,28 @@
+name: استخراج ألواح العراق من CDLI
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: تحميل ملفات المستودع
+        uses: actions/checkout@v4
+
+      - name: تجهيز بيئة بايثون
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: تثبيت المكتبات المطلوبة
+        run: pip install pandas openpyxl requests
+
+      - name: تشغيل البوت
+        run: python cdli-iraq-bot
+
+      - name: رفع الملفات الناتجة للتحميل
+        uses: actions/upload-artifact@v4
+        with:
+          name: Iraq_CDLI_Periods_Excel_and_CSV
+          path: output/
