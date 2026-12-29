@@ -2,32 +2,48 @@ import os
 import re
 import pandas as pd
 
-# الروابط الكاملة لقاعدة بيانات CDLI الرسمية على GitHub
-CAT_URL = "https://githubusercontent.com"
-PROV_URL = "https://githubusercontent.com"
+# الرابط الصحيح لملف الفهرس الشامل من مستودع CDLI الرسمي
+CAT_URL = "https://github.com"
 
-print("جاري تحميل بيانات الفهرس والمواقع من مستودع CDLI الرسمي...")
+print("جاري تحميل قاعدة بيانات الفهرس الشاملة من CDLI (قد يستغرق 15-30 ثانية)...")
 df_cat = pd.read_csv(CAT_URL, low_memory=False)
-df_prov = pd.read_csv(PROV_URL, low_memory=False)
+print(f"تم تحميل الفهرس بنجاح! إجمالي السجلات في المكتبة: {len(df_cat)}")
 
-# تحديد الأقاليم العراقية (بلاد ما بين النهرين) والمواقع المرتبطة بالعراق
+# قائمة شاملة لأهم المدن والأقاليم الأثرية العراقية (بلاد ما بين النهرين)
+iraq_keywords = [
+    'Iraq', 'Mesopotamia', 'Babylonia', 'Assyria', 'Sumer', 'Akkad',
+    'Ur ', 'Uruk', 'Nippur', 'Lagash', 'Girsu', 'Umma', 'Puzrish-Dagan', 'Drehem',
+    'Babylon', 'Nineveh', 'Assur', 'Nimrud', 'Khorsabad', 'Sippar', 'Larsa',
+    'Isin', 'Eshnunna', 'Nuzi', 'Ubaid', 'Eridu', 'Kish', 'Adab',
+    'Shuruppak', 'Zabalam', 'Kisurra', 'Dilbat', 'Borsippa', 'Kutha', 'Lagaba',
+    'Tutub', 'Khafajah', 'Tell Asmar', 'Tell Agrab', 'Tell Harmal', 'Shaduppum',
+    'Tell Rimah', 'Arrapha', 'Kar-Tukulti-Ninurta',
+    'Dur-Sharrukin', 'Kalhu', 'Imgur-Enlil', 'Balawat', 'Jemdet Nasr'
+]
+
+# استبعاد المواقع خارج العراق
+non_iraq = ['Susa', 'Mari', 'Tell Brak', 'Tell Leilan', 'Ebla', 'Ugarit', 'Emar', 'Alalakh', 'Kanesh', 'Kültepe', 'Bogazkoy', 'Hattusa', 'Amarna']
+
+prov_series = df_cat['provenience'].astype(str)
+region_series = df_cat['region'].astype(str) if 'region' in df_cat.columns else pd.Series([''] * len(df_cat))
+
+# التصفية حسب الإقليم أو اسم الموقع الأثري العراقي
 iraq_regions = ['Southern Mesopotamia', 'Central Mesopotamia', 'Tigridian Region']
-iraq_provs = df_prov[
-    df_prov['region'].isin(iraq_regions) |
-    df_prov['provenience'].astype(str).str.contains('Iraq|Babylonia|Assyria|Sumer|Akkad', case=False, na=False)
-]['provenience'].unique()
+mask_region = region_series.isin(iraq_regions)
+pattern_iraq = '|'.join([re.escape(k) for k in iraq_keywords])
+pattern_exclude = '|'.join([re.escape(k) for k in non_iraq])
 
-# تصفية الألواح الخاصة بالعراق
-mask_prov = df_cat['provenience'].isin(iraq_provs) | df_cat['provenience'].astype(str).str.contains('Iraq', case=False, na=False)
-df_iraq = df_cat[mask_prov].copy()
+mask_prov = prov_series.str.contains(pattern_iraq, case=False, na=False) & ~prov_series.str.contains(pattern_exclude, case=False, na=False)
+df_iraq = df_cat[mask_region | mask_prov].copy()
 
 # إضافة معرف CDLI والرابط المباشر لكل لوح
-if 'id_text' in df_iraq.columns:
-    df_iraq['cdli_id'] = df_iraq['id_text'].apply(lambda x: f"P{int(x):06d}" if pd.notna(x) else "")
+id_col = 'id_text' if 'id_text' in df_iraq.columns else ('id' if 'id' in df_iraq.columns else None)
+if id_col:
+    df_iraq['cdli_id'] = df_iraq[id_col].apply(lambda x: f"P{int(x):06d}" if str(x).isdigit() else str(x))
     df_iraq['cdli_url'] = df_iraq['cdli_id'].apply(lambda x: f"https://cdli.earth{x}" if x else "")
 
 # ترتيب الأعمدة الفهرسية المهمة في البداية
-priority_cols = ['cdli_id', 'cdli_url', 'provenience', 'period', 'genre', 'subgenre', 'collection', 'museum_no', 'excavation_no', 'material', 'language']
+priority_cols = ['cdli_id', 'cdli_url', 'provenience', 'region', 'period', 'genre', 'subgenre', 'collection', 'museum_no', 'excavation_no', 'material', 'language']
 existing_priority = [c for c in priority_cols if c in df_iraq.columns]
 other_cols = [c for c in df_iraq.columns if c not in existing_priority]
 df_iraq = df_iraq[existing_priority + other_cols]
@@ -40,7 +56,7 @@ os.makedirs("output/CSV", exist_ok=True)
 df_iraq['period_clean'] = df_iraq['period'].fillna('Unknown_Period').replace('', 'Unknown_Period')
 periods = df_iraq['period_clean'].unique()
 
-print(f"تم العثور على {len(df_iraq)} لوح عراقي موزعة على {len(periods)} حقبة زمنية.")
+print(f"تم فرز {len(df_iraq)} لوح عراقي موزعة على {len(periods)} حقبة زمنية.")
 
 summary = []
 for period in periods:
