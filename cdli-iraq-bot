@@ -2,8 +2,8 @@ import os
 import re
 import pandas as pd
 
-# الرابط الصحيح لملف الفهرس الشامل من مستودع CDLI الرسمي
-CAT_URL = "https://github.com"
+# ضع هنا رابط Raw CSV الفعلي لفهرس CDLI من المستودع الرسمي
+CAT_URL = os.environ.get("CDLI_CAT_URL", "https://github.com")
 
 print("جاري تحميل قاعدة بيانات الفهرس الشاملة من CDLI (قد يستغرق 15-30 ثانية)...")
 df_cat = pd.read_csv(CAT_URL, low_memory=False)
@@ -24,7 +24,7 @@ iraq_keywords = [
 # استبعاد المواقع خارج العراق
 non_iraq = ['Susa', 'Mari', 'Tell Brak', 'Tell Leilan', 'Ebla', 'Ugarit', 'Emar', 'Alalakh', 'Kanesh', 'Kültepe', 'Bogazkoy', 'Hattusa', 'Amarna']
 
-prov_series = df_cat['provenience'].astype(str)
+prov_series = df_cat['provenience'].astype(str) if 'provenience' in df_cat.columns else pd.Series([''] * len(df_cat))
 region_series = df_cat['region'].astype(str) if 'region' in df_cat.columns else pd.Series([''] * len(df_cat))
 
 # التصفية حسب الإقليم أو اسم الموقع الأثري العراقي
@@ -39,8 +39,10 @@ df_iraq = df_cat[mask_region | mask_prov].copy()
 # إضافة معرف CDLI والرابط المباشر لكل لوح
 id_col = 'id_text' if 'id_text' in df_iraq.columns else ('id' if 'id' in df_iraq.columns else None)
 if id_col:
-    df_iraq['cdli_id'] = df_iraq[id_col].apply(lambda x: f"P{int(x):06d}" if str(x).isdigit() else str(x))
-    df_iraq['cdli_url'] = df_iraq['cdli_id'].apply(lambda x: f"https://cdli.earth{x}" if x else "")
+    df_iraq['cdli_id'] = df_iraq[id_col].apply(
+        lambda x: f"P{int(x):06d}" if pd.notna(x) and str(x).strip().isdigit() else ("" if pd.isna(x) else str(x).strip())
+    )
+    df_iraq['cdli_url'] = df_iraq['cdli_id'].apply(lambda x: f"https://cdli.earth/{x}" if x else "")
 
 # ترتيب الأعمدة الفهرسية المهمة في البداية
 priority_cols = ['cdli_id', 'cdli_url', 'provenience', 'region', 'period', 'genre', 'subgenre', 'collection', 'museum_no', 'excavation_no', 'material', 'language']
@@ -53,7 +55,8 @@ os.makedirs("output/Excel", exist_ok=True)
 os.makedirs("output/CSV", exist_ok=True)
 
 # تنظيف أسماء الحقب الزمنية
-df_iraq['period_clean'] = df_iraq['period'].fillna('Unknown_Period').replace('', 'Unknown_Period')
+period_series = df_iraq['period'] if 'period' in df_iraq.columns else pd.Series(['Unknown_Period'] * len(df_iraq), index=df_iraq.index)
+df_iraq['period_clean'] = period_series.fillna('Unknown_Period').replace('', 'Unknown_Period')
 periods = df_iraq['period_clean'].unique()
 
 print(f"تم فرز {len(df_iraq)} لوح عراقي موزعة على {len(periods)} حقبة زمنية.")
@@ -64,19 +67,17 @@ for period in periods:
     safe_name = re.sub(r'[\\/*?:"<>|]', "_", str(period)).strip()
     if not safe_name:
         safe_name = "Unknown_Period"
-    
-    # حفظ بصيغة CSV
+
     csv_path = f"output/CSV/{safe_name}.csv"
     df_p.to_csv(csv_path, index=False, encoding='utf-8-sig')
-    
-    # حفظ بصيغة Excel
+
     xlsx_path = f"output/Excel/{safe_name}.xlsx"
     df_p.to_excel(xlsx_path, index=False, engine='openpyxl')
-    
+
     summary.append({"الحقبة الزمنية (Period)": period, "عدد الألواح": len(df_p)})
 
 # إنشاء ملف ملخص شامل لكل الحقب
 df_summary = pd.DataFrame(summary).sort_values(by="عدد الألواح", ascending=False)
-df_summary.to_excel("output/00_ملخص_الحقب_الزمنية.xlsx", index=False)
+df_summary.to_excel("output/00_ملخص_الحقب_الزمنية.xlsx", index=False, engine='openpyxl')
 df_summary.to_csv("output/00_ملخص_الحقب_الزمنية.csv", index=False, encoding='utf-8-sig')
 print("تم الانتهاء من استخراج وتصنيف جميع الملفات بنجاح!")
