@@ -2,82 +2,164 @@ import os
 import re
 import pandas as pd
 
-# ضع هنا رابط Raw CSV الفعلي لفهرس CDLI من المستودع الرسمي
-CAT_URL = os.environ.get("CDLI_CAT_URL", "https://github.com")
+LOCAL_CATALOGUE_PATH = "data/cdli_catalogue.csv"
+OUTPUT_ROOT = "output"
 
-print("جاري تحميل قاعدة بيانات الفهرس الشاملة من CDLI (قد يستغرق 15-30 ثانية)...")
-df_cat = pd.read_csv(CAT_URL, low_memory=False)
-print(f"تم تحميل الفهرس بنجاح! إجمالي السجلات في المكتبة: {len(df_cat)}")
-
-# قائمة شاملة لأهم المدن والأقاليم الأثرية العراقية (بلاد ما بين النهرين)
-iraq_keywords = [
-    'Iraq', 'Mesopotamia', 'Babylonia', 'Assyria', 'Sumer', 'Akkad',
-    'Ur ', 'Uruk', 'Nippur', 'Lagash', 'Girsu', 'Umma', 'Puzrish-Dagan', 'Drehem',
-    'Babylon', 'Nineveh', 'Assur', 'Nimrud', 'Khorsabad', 'Sippar', 'Larsa',
-    'Isin', 'Eshnunna', 'Nuzi', 'Ubaid', 'Eridu', 'Kish', 'Adab',
-    'Shuruppak', 'Zabalam', 'Kisurra', 'Dilbat', 'Borsippa', 'Kutha', 'Lagaba',
-    'Tutub', 'Khafajah', 'Tell Asmar', 'Tell Agrab', 'Tell Harmal', 'Shaduppum',
-    'Tell Rimah', 'Arrapha', 'Kar-Tukulti-Ninurta',
-    'Dur-Sharrukin', 'Kalhu', 'Imgur-Enlil', 'Balawat', 'Jemdet Nasr'
+IRAQ_KEYWORDS = [
+    "Iraq", "Mesopotamia", "Babylonia", "Assyria", "Sumer", "Akkad",
+    "Ur ", "Uruk", "Nippur", "Lagash", "Girsu", "Umma", "Puzrish-Dagan", "Drehem",
+    "Babylon", "Nineveh", "Assur", "Nimrud", "Khorsabad", "Sippar", "Larsa",
+    "Isin", "Eshnunna", "Nuzi", "Ubaid", "Eridu", "Kish", "Adab",
+    "Shuruppak", "Zabalam", "Kisurra", "Dilbat", "Borsippa", "Kutha", "Lagaba",
+    "Tutub", "Khafajah", "Tell Asmar", "Tell Agrab", "Tell Harmal", "Shaduppum",
+    "Tell Rimah", "Arrapha", "Kar-Tukulti-Ninurta",
+    "Dur-Sharrukin", "Kalhu", "Imgur-Enlil", "Balawat", "Jemdet Nasr",
 ]
 
-# استبعاد المواقع خارج العراق
-non_iraq = ['Susa', 'Mari', 'Tell Brak', 'Tell Leilan', 'Ebla', 'Ugarit', 'Emar', 'Alalakh', 'Kanesh', 'Kültepe', 'Bogazkoy', 'Hattusa', 'Amarna']
+NON_IRAQ_KEYWORDS = [
+    "Susa", "Mari", "Tell Brak", "Tell Leilan", "Ebla", "Ugarit", "Emar",
+    "Alalakh", "Kanesh", "Kültepe", "Bogazkoy", "Hattusa", "Amarna",
+]
 
-prov_series = df_cat['provenience'].astype(str) if 'provenience' in df_cat.columns else pd.Series([''] * len(df_cat))
-region_series = df_cat['region'].astype(str) if 'region' in df_cat.columns else pd.Series([''] * len(df_cat))
+IRAQ_REGIONS = {
+    "Southern Mesopotamia",
+    "Central Mesopotamia",
+    "Tigridian Region",
+}
 
-# التصفية حسب الإقليم أو اسم الموقع الأثري العراقي
-iraq_regions = ['Southern Mesopotamia', 'Central Mesopotamia', 'Tigridian Region']
-mask_region = region_series.isin(iraq_regions)
-pattern_iraq = '|'.join([re.escape(k) for k in iraq_keywords])
-pattern_exclude = '|'.join([re.escape(k) for k in non_iraq])
+PRIORITY_COLUMNS = [
+    "cdli_id",
+    "cdli_url",
+    "provenience",
+    "region",
+    "period",
+    "genre",
+    "subgenre",
+    "collection",
+    "museum_no",
+    "excavation_no",
+    "material",
+    "language",
+]
 
-mask_prov = prov_series.str.contains(pattern_iraq, case=False, na=False) & ~prov_series.str.contains(pattern_exclude, case=False, na=False)
-df_iraq = df_cat[mask_region | mask_prov].copy()
 
-# إضافة معرف CDLI والرابط المباشر لكل لوح
-id_col = 'id_text' if 'id_text' in df_iraq.columns else ('id' if 'id' in df_iraq.columns else None)
-if id_col:
-    df_iraq['cdli_id'] = df_iraq[id_col].apply(
-        lambda x: f"P{int(x):06d}" if pd.notna(x) and str(x).strip().isdigit() else ("" if pd.isna(x) else str(x).strip())
+def load_catalogue() -> pd.DataFrame:
+    if os.path.isfile(LOCAL_CATALOGUE_PATH):
+        print(f"جاري قراءة الفهرس المحلي: {LOCAL_CATALOGUE_PATH}")
+        return pd.read_csv(LOCAL_CATALOGUE_PATH, low_memory=False)
+
+    cat_url = os.environ.get("CDLI_CAT_URL", "").strip()
+    if cat_url.startswith(("http://", "https://")) and cat_url.rstrip("/") != "https://github.com":
+        print("جاري تحميل فهرس CDLI من الرابط المحدد...")
+        return pd.read_csv(cat_url, low_memory=False)
+
+    raise ValueError(
+        "مصدر فهرس CDLI غير متوفر. ارفع الملف إلى data/cdli_catalogue.csv أو عرّف المتغير CDLI_CAT_URL برابط CSV مباشر."
     )
-    df_iraq['cdli_url'] = df_iraq['cdli_id'].apply(lambda x: f"https://cdli.earth/{x}" if x else "")
 
-# ترتيب الأعمدة الفهرسية المهمة في البداية
-priority_cols = ['cdli_id', 'cdli_url', 'provenience', 'region', 'period', 'genre', 'subgenre', 'collection', 'museum_no', 'excavation_no', 'material', 'language']
-existing_priority = [c for c in priority_cols if c in df_iraq.columns]
-other_cols = [c for c in df_iraq.columns if c not in existing_priority]
-df_iraq = df_iraq[existing_priority + other_cols]
 
-# إنشاء مجلدات الحفظ
-os.makedirs("output/Excel", exist_ok=True)
-os.makedirs("output/CSV", exist_ok=True)
+def format_cdli_id(value) -> str:
+    if pd.isna(value):
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    if text.upper().startswith("P") and text[1:].isdigit():
+        return f"P{int(text[1:]):06d}"
+    try:
+        number = float(text)
+        if number.is_integer() and number >= 0:
+            return f"P{int(number):06d}"
+    except ValueError:
+        pass
+    return text
 
-# تنظيف أسماء الحقب الزمنية
-period_series = df_iraq['period'] if 'period' in df_iraq.columns else pd.Series(['Unknown_Period'] * len(df_iraq), index=df_iraq.index)
-df_iraq['period_clean'] = period_series.fillna('Unknown_Period').replace('', 'Unknown_Period')
-periods = df_iraq['period_clean'].unique()
 
-print(f"تم فرز {len(df_iraq)} لوح عراقي موزعة على {len(periods)} حقبة زمنية.")
+def sanitize_filename(name: str, max_length: int = 80) -> str:
+    cleaned = re.sub(r'[\\/*?:"<>|]', "_", str(name)).strip()
+    cleaned = re.sub(r"\s+", "_", cleaned)
+    return (cleaned[:max_length]).strip("_") or "Unknown_Period"
 
-summary = []
-for period in periods:
-    df_p = df_iraq[df_iraq['period_clean'] == period].drop(columns=['period_clean'])
-    safe_name = re.sub(r'[\\/*?:"<>|]', "_", str(period)).strip()
-    if not safe_name:
-        safe_name = "Unknown_Period"
 
-    csv_path = f"output/CSV/{safe_name}.csv"
-    df_p.to_csv(csv_path, index=False, encoding='utf-8-sig')
+def filter_iraq_records(df_cat: pd.DataFrame) -> pd.DataFrame:
+    prov_series = df_cat["provenience"].astype(str) if "provenience" in df_cat.columns else pd.Series("", index=df_cat.index)
+    region_series = df_cat["region"].astype(str) if "region" in df_cat.columns else pd.Series("", index=df_cat.index)
 
-    xlsx_path = f"output/Excel/{safe_name}.xlsx"
-    df_p.to_excel(xlsx_path, index=False, engine='openpyxl')
+    mask_region = region_series.isin(IRAQ_REGIONS)
 
-    summary.append({"الحقبة الزمنية (Period)": period, "عدد الألواح": len(df_p)})
+    iraq_pattern = "|".join(re.escape(k) for k in IRAQ_KEYWORDS)
+    exclude_pattern = "|".join(re.escape(k) for k in NON_IRAQ_KEYWORDS)
 
-# إنشاء ملف ملخص شامل لكل الحقب
-df_summary = pd.DataFrame(summary).sort_values(by="عدد الألواح", ascending=False)
-df_summary.to_excel("output/00_ملخص_الحقب_الزمنية.xlsx", index=False, engine='openpyxl')
-df_summary.to_csv("output/00_ملخص_الحقب_الزمنية.csv", index=False, encoding='utf-8-sig')
-print("تم الانتهاء من استخراج وتصنيف جميع الملفات بنجاح!")
+    mask_prov = (
+        prov_series.str.contains(iraq_pattern, case=False, na=False, regex=True)
+        & ~prov_series.str.contains(exclude_pattern, case=False, na=False, regex=True)
+    )
+
+    df_iraq = df_cat[mask_region | mask_prov].copy()
+
+    id_col = "id_text" if "id_text" in df_iraq.columns else ("id" if "id" in df_iraq.columns else None)
+    if id_col:
+        df_iraq["cdli_id"] = df_iraq[id_col].apply(format_cdli_id)
+        df_iraq["cdli_url"] = df_iraq["cdli_id"].apply(lambda x: f"https://cdli.earth/{x}" if x else "")
+
+    existing_priority = [col for col in PRIORITY_COLUMNS if col in df_iraq.columns]
+    remaining_cols = [col for col in df_iraq.columns if col not in existing_priority]
+    return df_iraq[existing_priority + remaining_cols]
+
+
+def export_by_period(df_iraq: pd.DataFrame) -> None:
+    excel_dir = os.path.join(OUTPUT_ROOT, "Excel")
+    csv_dir = os.path.join(OUTPUT_ROOT, "CSV")
+    os.makedirs(excel_dir, exist_ok=True)
+    os.makedirs(csv_dir, exist_ok=True)
+
+    if "period" in df_iraq.columns:
+        period_series = df_iraq["period"].fillna("Unknown_Period").astype(str).str.strip()
+        period_series = period_series.replace("", "Unknown_Period")
+    else:
+        period_series = pd.Series("Unknown_Period", index=df_iraq.index)
+
+    df_work = df_iraq.copy()
+    df_work["_period_key"] = period_series
+
+    periods = df_work["_period_key"].unique()
+    print(f"تم فرز {len(df_work)} سجل عراقي موزعة على {len(periods)} حقبة زمنية.")
+
+    summary_rows = []
+    used_names = {}
+
+    for period in periods:
+        df_period = df_work[df_work["_period_key"] == period].drop(columns=["_period_key"])
+        base_name = sanitize_filename(period)
+        count = used_names.get(base_name, 0) + 1
+        used_names[base_name] = count
+        safe_name = base_name if count == 1 else f"{base_name}_{count}"
+
+        df_period.to_csv(os.path.join(csv_dir, f"{safe_name}.csv"), index=False, encoding="utf-8-sig")
+        df_period.to_excel(os.path.join(excel_dir, f"{safe_name}.xlsx"), index=False, engine="openpyxl")
+
+        summary_rows.append({
+            "الحقبة الزمنية (Period)": period,
+            "عدد الألواح": len(df_period),
+        })
+
+    df_summary = pd.DataFrame(summary_rows)
+    if not df_summary.empty:
+        df_summary = df_summary.sort_values(by="عدد الألواح", ascending=False)
+
+    summary_xlsx = os.path.join(OUTPUT_ROOT, "00_ملخص_الحقب_الزمنية.xlsx")
+    summary_csv = os.path.join(OUTPUT_ROOT, "00_ملخص_الحقب_الزمنية.csv")
+    df_summary.to_excel(summary_xlsx, index=False, engine="openpyxl")
+    df_summary.to_csv(summary_csv, index=False, encoding="utf-8-sig")
+    print("تم الانتهاء من استخراج وتصنيف جميع الملفات بنجاح!")
+
+
+def main() -> None:
+    df_cat = load_catalogue()
+    print(f"تم تحميل الفهرس بنجاح! إجمالي السجلات: {len(df_cat)}")
+    df_iraq = filter_iraq_records(df_cat)
+    export_by_period(df_iraq)
+
+
+if __name__ == "__main__":
+    main()
