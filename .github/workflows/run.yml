@@ -13,12 +13,14 @@ jobs:
       - name: تجهيز بيئة بايثون
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: تثبيت المكتبات المطلوبة
-        run: pip install pandas openpyxl requests
+        run: pip install pandas openpyxl
 
       - name: تشغيل البوت
+        env:
+          CDLI_CAT_URL: ${{ vars.CDLI_CAT_URL }}
         run: python cdli-iraq-bot
 
       - name: رفع الملفات الناتجة للتحميل
